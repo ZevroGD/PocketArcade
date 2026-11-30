@@ -5,22 +5,50 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cubeland · Pocket Arcade</title>
 <style>
-:root{color-scheme:dark}
-html,body{margin:0;height:100%;background:#13112a;color:#ece9ff;font:400 15px/1.5 system-ui,sans-serif;overflow:hidden}
+:root{color-scheme:dark;--panel:#1c1a3a;--line:#37336b;--mute:#9a96c4;--ink:#ece9ff;--a:#6fd36f}
+html,body{margin:0;height:100%;background:#13112a;color:var(--ink);font:400 15px/1.5 system-ui,sans-serif;overflow:hidden}
 canvas{display:block;width:100vw;height:100vh}
 #hud{position:fixed;left:14px;top:12px;font:600 13px ui-monospace,Consolas,monospace;text-shadow:0 1px 3px #000;pointer-events:none}
-a{position:fixed;right:14px;top:10px;color:#ece9ff;background:rgba(28,26,58,.85);border:1px solid #37336b;border-radius:10px;padding:6px 12px;text-decoration:none;font-weight:600}
-#card{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(19,17,42,.55);cursor:pointer}
-#card div{background:#1c1a3a;border:1px solid #37336b;border-radius:14px;padding:24px 32px;max-width:380px;text-align:center}
-#card h1{margin:0 0 8px;font-size:1.6rem}
-#card p{margin:6px 0;color:#9a96c4}
+#goal{position:fixed;left:50%;top:12px;transform:translateX(-50%);background:rgba(28,26,58,.8);border:1px solid var(--line);border-radius:10px;padding:5px 14px;font-weight:600;pointer-events:none;white-space:nowrap}
+#cross{position:fixed;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;pointer-events:none;background:linear-gradient(#fff,#fff) center/2px 100% no-repeat,linear-gradient(#fff,#fff) center/100% 2px no-repeat;mix-blend-mode:difference;opacity:.8}
+#bar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:6px;pointer-events:none}
+.slot{position:relative;width:52px;height:52px;background:rgba(28,26,58,.85);border:2px solid var(--line);border-radius:10px}
+.slot.sel{border-color:#fff;transform:translateY(-4px)}
+.slot i{position:absolute;inset:9px 9px 15px;border-radius:5px}
+.slot span{position:absolute;left:4px;top:1px;font-size:11px;color:var(--mute)}
+.slot b{position:absolute;right:5px;bottom:1px;font-size:12px}
+a.back{position:fixed;right:14px;top:10px;color:var(--ink);background:rgba(28,26,58,.85);border:1px solid var(--line);border-radius:10px;padding:6px 12px;text-decoration:none;font-weight:600}
+#card{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(19,17,42,.7);overflow:auto}
+#card>div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px 28px;width:min(440px,92vw);max-height:92vh;overflow:auto}
+h1{margin:0 0 4px;font-size:1.6rem}h3{margin:16px 0 6px;font-size:.95rem;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+#card p{margin:4px 0;color:var(--mute)}
+button{cursor:pointer;font:600 .95rem system-ui;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:10px;padding:8px 14px}
+button:hover:not(:disabled){border-color:var(--a)}button:disabled{opacity:.5;cursor:default}
+#play{background:var(--a);color:#13112a;border:0;width:100%;padding:11px;font-size:1.05rem}
+ol{margin:0;padding-left:20px}li.done{color:var(--a);text-decoration:line-through}
+#inv{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#inv .slot{width:auto;height:58px}#inv em{position:absolute;left:0;right:0;bottom:-18px;text-align:center;font:normal 11px system-ui;color:var(--mute)}
+label{display:flex;align-items:center;gap:10px;margin:8px 0}label input,label select{flex:1}label b{width:42px;text-align:right}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hud"></div>
-<a href="../">Back to arcade</a>
-<div id="card"><div><h1>Cubeland</h1><p id="msg">Loading the world…</p><p>WASD move · Space jump · Shift sprint<br>F toggles flying (Space up, Shift down)<br>Esc releases the mouse</p></div></div>
+<div id="hud"></div><div id="goal"></div><div id="cross"></div><div id="bar"></div>
+<a class="back" href="../">Back to arcade</a>
+<div id="card"><div>
+  <h1>Cubeland</h1><p id="msg">Loading the world…</p>
+  <button id="play" disabled>Play</button>
+  <h3>Objectives</h3><ol id="objs"></ol>
+  <h3>Inventory</h3><div id="inv" style="margin-bottom:22px"></div>
+  <h3>Settings</h3>
+  <label>Render distance <input id="sRD" type="range" min="3" max="10"><b id="vRD"></b></label>
+  <label>Field of view <input id="sFOV" type="range" min="60" max="100"><b id="vFOV"></b></label>
+  <label>Mouse sensitivity <input id="sSens" type="range" min="4" max="20"><b id="vSens"></b></label>
+  <label>Mode <select id="sMode"><option value="survival">Survival</option><option value="creative">Creative</option></select></label>
+  <button id="reset" style="margin-top:8px">Reset world and progress</button>
+  <h3>Controls</h3>
+  <p>WASD move · Space jump · Shift sprint<br>Left click break · Right click place<br>1–8 or mouse wheel pick a block<br>E or Esc opens this menu · F flies (Creative only)</p>
+</div></div>
 <script>
 const $ = s => document.querySelector(s);
 /*MATH*/
@@ -32,9 +60,42 @@ const look = (ex, ey, ez, fx, fy, fz) => {
   return new Float32Array([xx,yx,zx,0, 0,yy,zy,0, xz,yz,zz,0, -(xx*ex + xz*ez), -(yx*ex + yy*ey + yz*ez), -(zx*ex + zy*ey + zz*ez), 1]);
 };
 /*ENDMATH*/
+/*PICK*/
+function pick(blk, ox, oy, oz, dx, dy, dz, maxD) { // voxel ray walk: first solid cell + the face we entered through
+  let x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz), t = 0, nx = 0, ny = 0, nz = 0, first = true;
+  const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1, tdx = Math.abs(1 / (dx || 1e-9)), tdy = Math.abs(1 / (dy || 1e-9)), tdz = Math.abs(1 / (dz || 1e-9));
+  let tx = (dx > 0 ? x + 1 - ox : ox - x) * tdx, ty = (dy > 0 ? y + 1 - oy : oy - y) * tdy, tz = (dz > 0 ? z + 1 - oz : oz - z) * tdz;
+  while (t <= maxD) {
+    if (!first && blk(x, y, z) > 0) return {x, y, z, nx, ny, nz};
+    first = false;
+    if (tx < ty && tx < tz) { x += sx; t = tx; tx += tdx; nx = -sx; ny = 0; nz = 0; }
+    else if (ty < tz) { y += sy; t = ty; ty += tdy; nx = 0; ny = -sy; nz = 0; }
+    else { z += sz; t = tz; tz += tdz; nx = 0; ny = 0; nz = -sz; }
+  }
+  return null;
+}
+/*ENDPICK*/
 const canvas = $('#c'), gl = canvas.getContext('webgl2', {antialias: true});
 if (!gl) { $('#msg').textContent = 'This browser has no WebGL2 support.'; throw new Error('no webgl2'); }
-const SKY = [.52, .7, .95], SEA = 20, R = 7;
+const SKY = [.52, .7, .95], SEA = 20, KEY = 'cubeland-v1';
+const NAMES = [0, 'Grass', 'Dirt', 'Stone', 'Sand', 'Snow', 'Brick', 'Planks', 'Lamp'];
+const RGB = [0, [92,158,61], [115,79,51], [128,128,138], [209,194,133], [237,242,255], [179,64,51], [184,140,82], [250,219,115]];
+// ---------- settings, progress, saved world ----------
+const S = {rd: 6, fov: 70, sens: 10, mode: 'survival'};
+const fresh = () => ({inv: [0,0,0,0,0,0,10,10,4], mined: 0, stone: 0, placed: 0, maxY: 0, tower: 0, obj: 0, sel: 1});
+const G = fresh(), edits = new Map(), placedSet = new Set(), OBJ = [
+  {t: 'Mine 10 blocks', p: () => G.mined, n: 10}, {t: 'Collect 8 stone', p: () => G.stone, n: 8}, {t: 'Place 15 blocks', p: () => G.placed, n: 15},
+  {t: 'Climb to height 45', p: () => Math.floor(G.maxY), n: 45}, {t: 'Build a tower 12 blocks tall', p: () => G.tower, n: 12}];
+const P = {x: 8.5, y: 70, z: 8.5}, V = {y: 0}, K = {};
+let yaw = .6, pitch = -.2, fly = false, onGround = false, ready = false, locked = false, dirty = false, hadSave = false, held = null, actT = 0;
+const putEdit = (wx, y, wz, id) => { const ck = (wx >> 4) + ',' + (wz >> 4); let m = edits.get(ck); if (!m) edits.set(ck, m = new Map()); m.set(wx + ',' + y + ',' + wz, [wx, y, wz, id]); };
+try {
+  const d = JSON.parse(localStorage.getItem(KEY));
+  if (d) { Object.assign(S, d.S); Object.assign(G, d.G); (d.edits || []).forEach(e => putEdit(...e)); (d.placed || []).forEach(k => placedSet.add(k)); if (d.P) { Object.assign(P, d.P); yaw = d.yaw; pitch = d.pitch; hadSave = true; } }
+} catch (e) {}
+const save = () => { try { const ed = []; for (const m of edits.values()) for (const e of m.values()) ed.push(e); localStorage.setItem(KEY, JSON.stringify({S, G, edits: ed, placed: [...placedSet], P, yaw, pitch})); dirty = false; } catch (e) {} };
+let R = S.rd;
+// ---------- WebGL ----------
 const VS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aCol; uniform mat4 uVP; out vec3 vCol; out vec3 vPos;
 void main(){ vCol = aCol; vPos = aPos; gl_Position = uVP * vec4(aPos, 1.0); }`;
@@ -45,26 +106,33 @@ const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.c
 const prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
 if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
 const U = n => gl.getUniformLocation(prog, n), uVP = U('uVP'), uCam = U('uCam'), uFog = U('uFog'), uFar = U('uFar'), uAlpha = U('uAlpha');
-const makeVAO = data => {
+const makeVAO = (data, usage) => {
   const vao = gl.createVertexArray(), vbo = gl.createBuffer();
-  gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, data, usage || gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
   return {vao, vbo};
 };
 const WQ = 4000, WY = SEA + .9, wc = [.13, .33, .66];
 const water = makeVAO(new Float32Array([[-WQ,-WQ],[WQ,-WQ],[WQ,WQ],[-WQ,-WQ],[WQ,WQ],[-WQ,WQ]].flatMap(([x, z]) => [x, WY, z, ...wc])));
-
-const chunks = new Map(), pending = new Set();
-const P = {x: 8.5, y: 70, z: 8.5}, V = {y: 0}, K = {};
-let yaw = .6, pitch = -.2, fly = false, onGround = false, ready = false, locked = false;
+const outline = makeVAO(new Float32Array(24 * 6), gl.DYNAMIC_DRAW);
+const EDGES = [[0,0,0,1,0,0],[0,1,0,1,1,0],[0,0,1,1,0,1],[0,1,1,1,1,1],[0,0,0,0,1,0],[1,0,0,1,1,0],[0,0,1,0,1,1],[1,0,1,1,1,1],[0,0,0,0,0,1],[1,0,0,1,0,1],[0,1,0,0,1,1],[1,1,0,1,1,1]];
+// ---------- chunks and workers ----------
+const chunks = new Map(), pending = new Set(), ver = new Map(), remesh = new Set();
 const NW = Math.min(3, Math.max(2, (navigator.hardwareConcurrency || 4) - 1));
 const workers = Array.from({length: NW}, () => { const w = new Worker('worker.js'); w.busy = 0; w.onmessage = e => onMesh(w, e); return w; });
 const far = c => Math.abs(c.cx - Math.floor(P.x / 16)) > R + 2 || Math.abs(c.cz - Math.floor(P.z / 16)) > R + 2;
+const gather = (cx, cz) => { const a = []; for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const m = edits.get((cx + dx) + ',' + (cz + dz)); if (m) for (const e of m.values()) a.push(...e); } return a; };
+function request(cx, cz) {
+  const w = workers.find(w => w.busy < 2); if (!w) return false;
+  const k = cx + ',' + cz, v = (ver.get(k) || 0) + 1; ver.set(k, v); w.busy++; pending.add(k);
+  w.postMessage({cx, cz, ver: v, edits: gather(cx, cz)}); return true;
+}
 function onMesh(w, e) {
-  const {cx, cz, mesh, H} = e.data; w.busy--; pending.delete(cx + ',' + cz);
-  if (far({cx, cz})) return;
-  const g = makeVAO(mesh); chunks.set(cx + ',' + cz, {cx, cz, vao: g.vao, vbo: g.vbo, count: mesh.length / 6, H});
+  const {cx, cz, ver: v, mesh, B} = e.data, k = cx + ',' + cz; w.busy--; pending.delete(k);
+  if (v !== ver.get(k) || far({cx, cz})) return;
+  const old = chunks.get(k); if (old) { gl.deleteVertexArray(old.vao); gl.deleteBuffer(old.vbo); }
+  const g = makeVAO(mesh); chunks.set(k, {cx, cz, vao: g.vao, vbo: g.vbo, count: mesh.length / 6, B});
 }
 function stream() {
   const pcx = Math.floor(P.x / 16), pcz = Math.floor(P.z / 16);
@@ -72,16 +140,27 @@ function stream() {
   const need = [];
   for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
     const d = dx * dx + dz * dz, cx = pcx + dx, cz = pcz + dz, k = cx + ',' + cz;
-    if (d <= R * R + 1 && !chunks.has(k) && !pending.has(k)) need.push([d, cx, cz, k]);
+    if (d <= R * R + 1 && !chunks.has(k) && !pending.has(k)) need.push([d, cx, cz]);
   }
   need.sort((a, b) => a[0] - b[0]);
-  for (const [, cx, cz, k] of need) { const w = workers.find(w => w.busy < 2); if (!w) break; w.busy++; pending.add(k); w.postMessage({cx, cz}); }
+  for (const [, cx, cz] of need) if (!request(cx, cz)) break;
 }
-const colH = (ix, iz) => { const c = chunks.get((ix >> 4) + ',' + (iz >> 4)); return c ? c.H[((ix & 15) + 1) + ((iz & 15) + 1) * 18] : -1; };
-const solid = (x, y, z) => { if (y < 0) return true; const h = colH(x, z); return h < 0 ? true : y <= h; };
+const pump = () => { for (const k of remesh) { const [cx, cz] = k.split(',').map(Number); if (!request(cx, cz)) break; remesh.delete(k); } };
+const blk = (x, y, z) => { if (y < 0) return 1; if (y >= 64) return 0; const c = chunks.get((x >> 4) + ',' + (z >> 4)); return c ? c.B[((x & 15) + 1) + ((z & 15) + 1) * 18 + y * 324] : -1; };
+function setBlock(wx, y, wz, id) {
+  putEdit(wx, y, wz, id); dirty = true;
+  const ccx = wx >> 4, ccz = wz >> 4;
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const c = chunks.get((ccx + dx) + ',' + (ccz + dz)); if (!c) continue;
+    const lx = wx - c.cx * 16, lz = wz - c.cz * 16;
+    if (lx < -1 || lx > 16 || lz < -1 || lz > 16) continue;
+    c.B[(lx + 1) + (lz + 1) * 18 + y * 324] = id; remesh.add(c.cx + ',' + c.cz);
+  }
+}
+// ---------- player ----------
 function hit() {
   const x0 = Math.floor(P.x - .3), x1 = Math.floor(P.x + .3), y0 = Math.floor(P.y), y1 = Math.floor(P.y + 1.79), z0 = Math.floor(P.z - .3), z1 = Math.floor(P.z + .3);
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) if (solid(x, y, z)) return true;
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) if (blk(x, y, z) !== 0) return true;
   return false;
 }
 function move(dx, dy, dz) {
@@ -91,45 +170,96 @@ function move(dx, dy, dz) {
     if (dy < 0) { P.y = top + 1e-4; onGround = true; V.y = 0; } else if (dy > 0) V.y = 0;
   }
 }
+const dir = () => { const cp = Math.cos(pitch); return [Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp]; };
+const target = () => { const d = dir(); return pick(blk, P.x, P.y + 1.62, P.z, d[0], d[1], d[2], 6); };
+function act(btn) {
+  const t = target(); if (!t) return;
+  if (btn === 0) {
+    const id = blk(t.x, t.y, t.z); if (t.y < 1) return;
+    setBlock(t.x, t.y, t.z, 0); placedSet.delete(t.x + ',' + t.y + ',' + t.z); G.inv[id]++; G.mined++; if (id === 3) G.stone++;
+  } else {
+    const x = t.x + t.nx, y = t.y + t.ny, z = t.z + t.nz, creative = S.mode === 'creative';
+    if (blk(x, y, z) !== 0 || y < 1 || y > 62 || (!creative && G.inv[G.sel] <= 0)) return;
+    if (P.x + .3 > x && P.x - .3 < x + 1 && P.y + 1.8 > y && P.y < y + 1 && P.z + .3 > z && P.z - .3 < z + 1) return;
+    setBlock(x, y, z, G.sel); if (!creative) G.inv[G.sel]--; G.placed++; placedSet.add(x + ',' + y + ',' + z);
+    let n = 1; for (let k = 1; placedSet.has(x + ',' + (y + k) + ',' + z); k++) n++; for (let k = 1; placedSet.has(x + ',' + (y - k) + ',' + z); k++) n++;
+    G.tower = Math.max(G.tower, n);
+  }
+  ui();
+}
 function step(dt) {
-  if (!ready) { const h = colH(8, 8); if (h >= 0) { P.y = h + 2; ready = true; $('#msg').textContent = 'Click to play'; } return; }
+  if (!ready) {
+    if (!chunks.has((Math.floor(P.x) >> 4) + ',' + (Math.floor(P.z) >> 4))) return;
+    if (!hadSave) { let y = 63; while (y > 0 && blk(8, y, 8) === 0) y--; P.y = y + 1.01; } else while (hit() && P.y < 62) P.y++;
+    ready = true; $('#play').disabled = false; $('#msg').textContent = 'Ready'; return;
+  }
+  if (held !== null && locked && (actT -= dt) <= 0) { actT = .22; act(held); }
   const s = Math.sin(yaw), c = Math.cos(yaw), mx = (K.d ? 1 : 0) - (K.a ? 1 : 0), mz = (K.w ? 1 : 0) - (K.s ? 1 : 0), len = Math.hypot(mx, mz) || 1;
   const sp = fly ? 12 : K.shift ? 7 : 4.3, wx = (mx * c + mz * s) / len * sp, wz = (mx * s - mz * c) / len * sp;
   if (fly) V.y = ((K[' '] ? 1 : 0) - (K.shift ? 1 : 0)) * sp;
   else { V.y = Math.max(-50, V.y - 28 * dt); if (K[' '] && onGround) { V.y = 9; onGround = false; } }
   move(wx * dt, 0, 0); move(0, 0, wz * dt); onGround = false; move(0, V.y * dt, 0);
+  G.maxY = Math.max(G.maxY, P.y);
 }
+// ---------- UI ----------
+const slot = (i, withName) => '<div class="slot' + (!withName && i === G.sel ? ' sel' : '') + '"><i style="background:rgb(' + RGB[i] + ')"></i><span>' + i + '</span><b>' + (S.mode === 'creative' ? '∞' : G.inv[i]) + '</b>' + (withName ? '<em>' + NAMES[i] + '</em>' : '') + '</div>';
+function progress() { while (G.obj < OBJ.length && OBJ[G.obj].p() >= OBJ[G.obj].n) G.obj++; const o = OBJ[G.obj]; $('#goal').textContent = o ? 'Objective ' + (G.obj + 1) + '/' + OBJ.length + ': ' + o.t + ' (' + Math.min(o.p(), o.n) + '/' + o.n + ')' : 'All objectives complete. Keep building!'; }
+function ui() {
+  let b = '', v = ''; for (let i = 1; i <= 8; i++) { b += slot(i, false); v += slot(i, true); }
+  $('#bar').innerHTML = b; $('#inv').innerHTML = v; progress(); dirty = true;
+  $('#objs').innerHTML = OBJ.map((o, i) => '<li class="' + (i < G.obj ? 'done' : '') + '">' + o.t + '</li>').join('');
+}
+const bind = (id, key, label) => { const el = $('#s' + id); el.value = S[key]; $('#v' + id).textContent = label(S[key]); el.oninput = () => { S[key] = +el.value; $('#v' + id).textContent = label(S[key]); apply(); }; };
+function apply() { R = S.rd; dirty = true; ui(); }
+bind('RD', 'rd', v => v + ' chunks'); bind('FOV', 'fov', v => v + '°'); bind('Sens', 'sens', v => (v / 10).toFixed(1) + '×');
+$('#sMode').value = S.mode; $('#sMode').onchange = () => { S.mode = $('#sMode').value; if (S.mode !== 'creative') fly = false; apply(); };
+$('#reset').onclick = () => { if (confirm('Delete your world changes and progress?')) { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); } };
+$('#play').onclick = () => canvas.requestPointerLock();
+// ---------- render loop ----------
 function draw() {
   const dpr = Math.min(devicePixelRatio || 1, 1.5), w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   gl.viewport(0, 0, w, h); gl.clearColor(...SKY, 1); gl.enable(gl.DEPTH_TEST); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  const cp = Math.cos(pitch), ex = P.x, ey = P.y + 1.62, ez = P.z;
-  const vp = mul(persp(1.2, w / h, .1, 500), look(ex, ey, ez, Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp));
+  const d = dir(), ex = P.x, ey = P.y + 1.62, ez = P.z;
+  const vp = mul(persp(S.fov * Math.PI / 180, w / h, .1, 500), look(ex, ey, ez, d[0], d[1], d[2]));
   gl.useProgram(prog); gl.uniformMatrix4fv(uVP, false, vp); gl.uniform3f(uCam, ex, ey, ez); gl.uniform3f(uFog, ...SKY); gl.uniform1f(uFar, R * 16); gl.uniform1f(uAlpha, 1);
   for (const c of chunks.values()) { gl.bindVertexArray(c.vao); gl.drawArrays(gl.TRIANGLES, 0, c.count); }
+  const t = locked && ready ? target() : null;
+  if (t) {
+    const o = new Float32Array(24 * 6); let i = 0;
+    for (const e of EDGES) { o.set([t.x + e[0] * 1.004 - .002, t.y + e[1] * 1.004 - .002, t.z + e[2] * 1.004 - .002, 0, 0, 0, t.x + e[3] * 1.004 - .002, t.y + e[4] * 1.004 - .002, t.z + e[5] * 1.004 - .002, 0, 0, 0], i); i += 12; }
+    gl.bindVertexArray(outline.vao); gl.bindBuffer(gl.ARRAY_BUFFER, outline.vbo); gl.bufferSubData(gl.ARRAY_BUFFER, 0, o); gl.drawArrays(gl.LINES, 0, 24);
+  }
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1f(uAlpha, .6);
   gl.bindVertexArray(water.vao); gl.drawArrays(gl.TRIANGLES, 0, 6);
   gl.depthMask(true); gl.disable(gl.BLEND);
 }
-let last = performance.now(), frames = 0, fpsT = last, tick = 0;
+let last = performance.now(), frames = 0, fpsT = last, tick = 0, saveT = last;
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   if (tick++ % 8 === 0) stream();
-  step(dt); draw(); frames++;
-  if (now - fpsT > 500) { $('#hud').textContent = Math.round(frames * 1000 / (now - fpsT)) + ' fps · ' + chunks.size + ' chunks · ' + P.x.toFixed(0) + ', ' + P.y.toFixed(0) + ', ' + P.z.toFixed(0) + (fly ? ' · flying' : ''); frames = 0; fpsT = now; }
+  pump(); step(dt); draw(); frames++;
+  if (now - fpsT > 500) { $('#hud').textContent = Math.round(frames * 1000 / (now - fpsT)) + ' fps · ' + chunks.size + ' chunks · ' + P.x.toFixed(0) + ', ' + P.y.toFixed(0) + ', ' + P.z.toFixed(0) + (fly ? ' · flying' : ''); frames = 0; fpsT = now; progress(); }
+  if (now - saveT > 4000) { saveT = now; if (dirty) save(); }
   requestAnimationFrame(frame);
 }
 document.addEventListener('keydown', e => {
-  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase();
-  if (k === 'f' && !e.repeat) fly = !fly;
+  const k = e.key.toLowerCase();
+  if (k === 'f' && !e.repeat && S.mode === 'creative') fly = !fly;
+  if (k === 'e' && !e.repeat) document.exitPointerLock();
+  if (k >= '1' && k <= '8') { G.sel = +k; ui(); }
   K[k] = true; if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
 });
 document.addEventListener('keyup', e => { K[e.key.toLowerCase()] = false; });
-window.addEventListener('blur', () => { for (const k in K) K[k] = false; });
-document.addEventListener('mousemove', e => { if (locked) { yaw += e.movementX * .0025; pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * .0025)); } });
-document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; $('#card').style.display = locked ? 'none' : 'flex'; });
-$('#card').addEventListener('click', () => { if (ready) canvas.requestPointerLock(); });
-stream(); requestAnimationFrame(frame);
+window.addEventListener('blur', () => { for (const k in K) K[k] = false; held = null; });
+window.addEventListener('beforeunload', save);
+document.addEventListener('mousemove', e => { if (locked) { yaw += e.movementX * .0025 * S.sens / 10; pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * .0025 * S.sens / 10)); } });
+canvas.addEventListener('mousedown', e => { if (locked && (e.button === 0 || e.button === 2)) { held = e.button; actT = .22; act(held); } });
+window.addEventListener('mouseup', () => { held = null; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('wheel', e => { if (locked) { G.sel = (G.sel - 1 + (e.deltaY > 0 ? 1 : 7)) % 8 + 1; ui(); } }, {passive: true});
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; $('#card').style.display = locked ? 'none' : 'flex'; if (!locked) { held = null; save(); ui(); } });
+ui(); stream(); requestAnimationFrame(frame);
 </script>
 </body>
 </html>

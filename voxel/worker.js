@@ -1,5 +1,5 @@
-// Cubeland terrain worker: generates a 16x16 column chunk and meshes only the faces you can see.
-const S = 16, HMAX = 64, SEA = 20, P = 18;
+// Cubeland worker: rebuilds a chunk's blocks from terrain + player edits, then meshes the visible faces.
+const S = 16, HMAX = 64, SEA = 20, P = 18, LAYER = P * P;
 const hash = (x, z, s) => { let h = (Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(s, 2147483629)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
 const vnoise = (x, z) => {
   const x0 = Math.floor(x), z0 = Math.floor(z), fx = x - x0, fz = z - z0, sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
@@ -12,41 +12,37 @@ const heightAt = (x, z) => {
   for (let i = 0; i < 4; i++) { n += vnoise(x * f, z * f) * amp; amp *= .5; f *= 2; }
   return Math.max(1, Math.min(HMAX - 2, Math.floor(8 + Math.pow(n / .9375, 1.7) * 52)));
 };
-const GRASS = [.36, .62, .24], DIRT = [.45, .31, .2], STONE = [.5, .5, .54], SAND = [.82, .76, .52], SNOW = [.93, .95, 1];
-const topCol = h => h <= SEA + 1 ? SAND : h >= 46 ? SNOW : GRASS;
-const midCol = h => h <= SEA + 1 ? SAND : h >= 46 ? STONE : DIRT;
+// block ids: 1 grass, 2 dirt, 3 stone, 4 sand, 5 snow, 6 brick, 7 planks, 8 lamp
+const COL = [null, [.36,.62,.24], [.45,.31,.2], [.5,.5,.54], [.82,.76,.52], [.93,.95,1], [.7,.25,.2], [.72,.55,.32], [.98,.86,.45]];
+const topId = h => h <= SEA + 1 ? 4 : h >= 46 ? 5 : 1, midId = h => h <= SEA + 1 ? 4 : h >= 46 ? 3 : 2;
+const FACES = [[-1,0,0,.8], [1,0,0,.8], [0,0,-1,.65], [0,0,1,.65], [0,1,0,1], [0,-1,0,.5]];
+const Q = [[[0,0,0],[0,0,1],[0,1,1],[0,1,0]], [[1,0,1],[1,0,0],[1,1,0],[1,1,1]], [[1,0,0],[0,0,0],[0,1,0],[1,1,0]],
+           [[0,0,1],[1,0,1],[1,1,1],[0,1,1]], [[0,1,0],[1,1,0],[1,1,1],[0,1,1]], [[0,0,1],[1,0,1],[1,0,0],[0,0,0]]];
 
-function build(cx, cz) {
-  const ox = cx * S, oz = cz * S, H = new Uint8Array(P * P), v = [];
-  for (let z = -1; z <= S; z++) for (let x = -1; x <= S; x++) H[(x + 1) + (z + 1) * P] = heightAt(ox + x, oz + z);
-  const hh = (x, z) => H[(x + 1) + (z + 1) * P];
-  const quad = (a, b, c, d, col, sh, wx, wz, y) => {
-    const k = sh * (.9 + .1 * hash(wx, wz, y)), r = col[0] * k, g = col[1] * k, bl = col[2] * k;
-    for (const p of [a, b, c, a, c, d]) v.push(p[0], p[1], p[2], r, g, bl);
-  };
-  const DIRS = [[-1, 0, .8], [1, 0, .8], [0, -1, .65], [0, 1, .65]];
-  for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
-    const h = hh(x, z), wx = ox + x, wz = oz + z;
-    quad([wx, h + 1, wz], [wx + 1, h + 1, wz], [wx + 1, h + 1, wz + 1], [wx, h + 1, wz + 1], topCol(h), 1, wx, wz, h);
-    for (const [dx, dz, sh] of DIRS) {
-      const lo = hh(x + dx, z + dz) + 1;
-      if (lo > h) continue;
-      const bands = [[h, h, topCol(h)], [Math.max(lo, h - 3), h - 1, midCol(h)], [lo, h - 4, STONE]];
-      for (const [y0, y1, col] of bands) {
-        if (y0 > y1) continue;
-        const t = y1 + 1;
-        let q;
-        if (dx === -1) q = [[wx, y0, wz], [wx, y0, wz + 1], [wx, t, wz + 1], [wx, t, wz]];
-        else if (dx === 1) q = [[wx + 1, y0, wz + 1], [wx + 1, y0, wz], [wx + 1, t, wz], [wx + 1, t, wz + 1]];
-        else if (dz === -1) q = [[wx + 1, y0, wz], [wx, y0, wz], [wx, t, wz], [wx + 1, t, wz]];
-        else q = [[wx, y0, wz + 1], [wx + 1, y0, wz + 1], [wx + 1, t, wz + 1], [wx, t, wz + 1]];
-        quad(q[0], q[1], q[2], q[3], col, sh, wx, wz, y0);
-      }
+function build(cx, cz, edits) {
+  const ox = cx * S, oz = cz * S, B = new Uint8Array(LAYER * HMAX), v = [];
+  for (let z = -1; z <= S; z++) for (let x = -1; x <= S; x++) {
+    const h = heightAt(ox + x, oz + z), base = (x + 1) + (z + 1) * P;
+    for (let y = 0; y <= h; y++) B[base + y * LAYER] = y === h ? topId(h) : y >= h - 3 ? midId(h) : 3;
+  }
+  for (let i = 0; i < edits.length; i += 4) {
+    const x = edits[i] - ox, y = edits[i + 1], z = edits[i + 2] - oz;
+    if (x >= -1 && x <= S && z >= -1 && z <= S && y >= 0 && y < HMAX) B[(x + 1) + (z + 1) * P + y * LAYER] = edits[i + 3];
+  }
+  const get = (x, y, z) => y < 0 ? 1 : y >= HMAX ? 0 : B[(x + 1) + (z + 1) * P + y * LAYER];
+  for (let y = 0; y < HMAX; y++) for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) {
+    const id = get(x, y, z); if (!id) continue;
+    const wx = ox + x, wz = oz + z, c = COL[id];
+    for (let f = 0; f < 6; f++) {
+      const [dx, dy, dz, sh] = FACES[f];
+      if (get(x + dx, y + dy, z + dz)) continue;
+      const k = sh * (.9 + .1 * hash(wx, wz, y * 8 + f)), r = c[0] * k, g = c[1] * k, b = c[2] * k, q = Q[f];
+      for (const i of [0, 1, 2, 0, 2, 3]) v.push(wx + q[i][0], y + q[i][1], wz + q[i][2], r, g, b);
     }
   }
-  return {mesh: new Float32Array(v), H};
+  return {mesh: new Float32Array(v), B};
 }
 self.onmessage = e => {
-  const {cx, cz} = e.data, r = build(cx, cz);
-  self.postMessage({cx, cz, mesh: r.mesh, H: r.H}, [r.mesh.buffer, r.H.buffer]);
+  const {cx, cz, ver, edits} = e.data, r = build(cx, cz, edits);
+  self.postMessage({cx, cz, ver, mesh: r.mesh, B: r.B}, [r.mesh.buffer, r.B.buffer]);
 };
