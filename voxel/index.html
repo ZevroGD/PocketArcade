@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cubeland · Pocket Arcade</title>
+<style>
+:root{color-scheme:dark}
+html,body{margin:0;height:100%;background:#13112a;color:#ece9ff;font:400 15px/1.5 system-ui,sans-serif;overflow:hidden}
+canvas{display:block;width:100vw;height:100vh}
+#hud{position:fixed;left:14px;top:12px;font:600 13px ui-monospace,Consolas,monospace;text-shadow:0 1px 3px #000;pointer-events:none}
+a{position:fixed;right:14px;top:10px;color:#ece9ff;background:rgba(28,26,58,.85);border:1px solid #37336b;border-radius:10px;padding:6px 12px;text-decoration:none;font-weight:600}
+#card{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(19,17,42,.55);cursor:pointer}
+#card div{background:#1c1a3a;border:1px solid #37336b;border-radius:14px;padding:24px 32px;max-width:380px;text-align:center}
+#card h1{margin:0 0 8px;font-size:1.6rem}
+#card p{margin:6px 0;color:#9a96c4}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<a href="../">Back to arcade</a>
+<div id="card"><div><h1>Cubeland</h1><p id="msg">Loading the world…</p><p>WASD move · Space jump · Shift sprint<br>F toggles flying (Space up, Shift down)<br>Esc releases the mouse</p></div></div>
+<script>
+const $ = s => document.querySelector(s);
+/*MATH*/
+const mul = (a, b) => { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k*4 + r] * b[c*4 + k]; o[c*4 + r] = s; } return o; };
+const persp = (fov, asp, n, f) => { const t = 1 / Math.tan(fov / 2); return new Float32Array([t / asp,0,0,0, 0,t,0,0, 0,0,(f + n) / (n - f),-1, 0,0,2 * f * n / (n - f),0]); };
+const look = (ex, ey, ez, fx, fy, fz) => {
+  const zx = -fx, zy = -fy, zz = -fz; let xx = zz, xz = -zx; const l = Math.hypot(xx, xz) || 1; xx /= l; xz /= l;
+  const yx = zy * xz, yy = zz * xx - zx * xz, yz = -zy * xx;
+  return new Float32Array([xx,yx,zx,0, 0,yy,zy,0, xz,yz,zz,0, -(xx*ex + xz*ez), -(yx*ex + yy*ey + yz*ez), -(zx*ex + zy*ey + zz*ez), 1]);
+};
+/*ENDMATH*/
+const canvas = $('#c'), gl = canvas.getContext('webgl2', {antialias: true});
+if (!gl) { $('#msg').textContent = 'This browser has no WebGL2 support.'; throw new Error('no webgl2'); }
+const SKY = [.52, .7, .95], SEA = 20, R = 7;
+const VS = `#version 300 es
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aCol; uniform mat4 uVP; out vec3 vCol; out vec3 vPos;
+void main(){ vCol = aCol; vPos = aPos; gl_Position = uVP * vec4(aPos, 1.0); }`;
+const FS = `#version 300 es
+precision highp float; in vec3 vCol; in vec3 vPos; uniform vec3 uCam; uniform vec3 uFog; uniform float uFar; uniform float uAlpha; out vec4 o;
+void main(){ float f = clamp((length(vPos - uCam) - uFar * .55) / (uFar * .45), 0., 1.); o = vec4(mix(vCol, uFog, f), uAlpha); }`;
+const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+const prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+const U = n => gl.getUniformLocation(prog, n), uVP = U('uVP'), uCam = U('uCam'), uFog = U('uFog'), uFar = U('uFar'), uAlpha = U('uAlpha');
+const makeVAO = data => {
+  const vao = gl.createVertexArray(), vbo = gl.createBuffer();
+  gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+  return {vao, vbo};
+};
+const WQ = 4000, WY = SEA + .9, wc = [.13, .33, .66];
+const water = makeVAO(new Float32Array([[-WQ,-WQ],[WQ,-WQ],[WQ,WQ],[-WQ,-WQ],[WQ,WQ],[-WQ,WQ]].flatMap(([x, z]) => [x, WY, z, ...wc])));
+
+const chunks = new Map(), pending = new Set();
+const P = {x: 8.5, y: 70, z: 8.5}, V = {y: 0}, K = {};
+let yaw = .6, pitch = -.2, fly = false, onGround = false, ready = false, locked = false;
+const NW = Math.min(3, Math.max(2, (navigator.hardwareConcurrency || 4) - 1));
+const workers = Array.from({length: NW}, () => { const w = new Worker('worker.js'); w.busy = 0; w.onmessage = e => onMesh(w, e); return w; });
+const far = c => Math.abs(c.cx - Math.floor(P.x / 16)) > R + 2 || Math.abs(c.cz - Math.floor(P.z / 16)) > R + 2;
+function onMesh(w, e) {
+  const {cx, cz, mesh, H} = e.data; w.busy--; pending.delete(cx + ',' + cz);
+  if (far({cx, cz})) return;
+  const g = makeVAO(mesh); chunks.set(cx + ',' + cz, {cx, cz, vao: g.vao, vbo: g.vbo, count: mesh.length / 6, H});
+}
+function stream() {
+  const pcx = Math.floor(P.x / 16), pcz = Math.floor(P.z / 16);
+  for (const [k, c] of chunks) if (far(c)) { gl.deleteVertexArray(c.vao); gl.deleteBuffer(c.vbo); chunks.delete(k); }
+  const need = [];
+  for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+    const d = dx * dx + dz * dz, cx = pcx + dx, cz = pcz + dz, k = cx + ',' + cz;
+    if (d <= R * R + 1 && !chunks.has(k) && !pending.has(k)) need.push([d, cx, cz, k]);
+  }
+  need.sort((a, b) => a[0] - b[0]);
+  for (const [, cx, cz, k] of need) { const w = workers.find(w => w.busy < 2); if (!w) break; w.busy++; pending.add(k); w.postMessage({cx, cz}); }
+}
+const colH = (ix, iz) => { const c = chunks.get((ix >> 4) + ',' + (iz >> 4)); return c ? c.H[((ix & 15) + 1) + ((iz & 15) + 1) * 18] : -1; };
+const solid = (x, y, z) => { if (y < 0) return true; const h = colH(x, z); return h < 0 ? true : y <= h; };
+function hit() {
+  const x0 = Math.floor(P.x - .3), x1 = Math.floor(P.x + .3), y0 = Math.floor(P.y), y1 = Math.floor(P.y + 1.79), z0 = Math.floor(P.z - .3), z1 = Math.floor(P.z + .3);
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) if (solid(x, y, z)) return true;
+  return false;
+}
+function move(dx, dy, dz) {
+  P.x += dx; P.y += dy; P.z += dz;
+  if (hit()) {
+    const top = Math.floor(P.y) + 1; P.x -= dx; P.y -= dy; P.z -= dz;
+    if (dy < 0) { P.y = top + 1e-4; onGround = true; V.y = 0; } else if (dy > 0) V.y = 0;
+  }
+}
+function step(dt) {
+  if (!ready) { const h = colH(8, 8); if (h >= 0) { P.y = h + 2; ready = true; $('#msg').textContent = 'Click to play'; } return; }
+  const s = Math.sin(yaw), c = Math.cos(yaw), mx = (K.d ? 1 : 0) - (K.a ? 1 : 0), mz = (K.w ? 1 : 0) - (K.s ? 1 : 0), len = Math.hypot(mx, mz) || 1;
+  const sp = fly ? 12 : K.shift ? 7 : 4.3, wx = (mx * c + mz * s) / len * sp, wz = (mx * s - mz * c) / len * sp;
+  if (fly) V.y = ((K[' '] ? 1 : 0) - (K.shift ? 1 : 0)) * sp;
+  else { V.y = Math.max(-50, V.y - 28 * dt); if (K[' '] && onGround) { V.y = 9; onGround = false; } }
+  move(wx * dt, 0, 0); move(0, 0, wz * dt); onGround = false; move(0, V.y * dt, 0);
+}
+function draw() {
+  const dpr = Math.min(devicePixelRatio || 1, 1.5), w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0, 0, w, h); gl.clearColor(...SKY, 1); gl.enable(gl.DEPTH_TEST); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const cp = Math.cos(pitch), ex = P.x, ey = P.y + 1.62, ez = P.z;
+  const vp = mul(persp(1.2, w / h, .1, 500), look(ex, ey, ez, Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp));
+  gl.useProgram(prog); gl.uniformMatrix4fv(uVP, false, vp); gl.uniform3f(uCam, ex, ey, ez); gl.uniform3f(uFog, ...SKY); gl.uniform1f(uFar, R * 16); gl.uniform1f(uAlpha, 1);
+  for (const c of chunks.values()) { gl.bindVertexArray(c.vao); gl.drawArrays(gl.TRIANGLES, 0, c.count); }
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1f(uAlpha, .6);
+  gl.bindVertexArray(water.vao); gl.drawArrays(gl.TRIANGLES, 0, 6);
+  gl.depthMask(true); gl.disable(gl.BLEND);
+}
+let last = performance.now(), frames = 0, fpsT = last, tick = 0;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (tick++ % 8 === 0) stream();
+  step(dt); draw(); frames++;
+  if (now - fpsT > 500) { $('#hud').textContent = Math.round(frames * 1000 / (now - fpsT)) + ' fps · ' + chunks.size + ' chunks · ' + P.x.toFixed(0) + ', ' + P.y.toFixed(0) + ', ' + P.z.toFixed(0) + (fly ? ' · flying' : ''); frames = 0; fpsT = now; }
+  requestAnimationFrame(frame);
+}
+document.addEventListener('keydown', e => {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase();
+  if (k === 'f' && !e.repeat) fly = !fly;
+  K[k] = true; if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
+});
+document.addEventListener('keyup', e => { K[e.key.toLowerCase()] = false; });
+window.addEventListener('blur', () => { for (const k in K) K[k] = false; });
+document.addEventListener('mousemove', e => { if (locked) { yaw += e.movementX * .0025; pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * .0025)); } });
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; $('#card').style.display = locked ? 'none' : 'flex'; });
+$('#card').addEventListener('click', () => { if (ready) canvas.requestPointerLock(); });
+stream(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
