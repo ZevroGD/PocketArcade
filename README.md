@@ -1,12 +1,13 @@
 # Pocket Arcade
 
-A small, self-contained browser arcade with five games:
+A small, self-contained browser arcade with several games:
 
 - **Snake**: eat, grow and avoid crashing.
 - **Memory Match**: find all eight matching pairs.
 - **Tic-Tac-Toe**: play as X against the computer.
 - **Folded Halls**: explore an unusual first-person maze.
 - **2048**: merge tiles to reach 2048.
+- **Catacombs of Solaris**: wander a dreamlike maze (unofficial web port of Ian MacLarty's game, in `catacombs/`).
 
 ## Play
 
