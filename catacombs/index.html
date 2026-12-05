@@ -104,7 +104,25 @@ html, body {
 #hacklink:visited {
     color: #29a3c8 !important;
 }
-    #credit {
+    #computer-only {
+    display: none;
+    position: fixed;
+    inset: 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 24px;
+    background: #111;
+    color: #eee;
+    font: 16px/1.5 system-ui, sans-serif;
+    text-align: center;
+    z-index: 20;
+}
+#computer-only h1 { margin: 0; font-size: 22px; }
+#computer-only p { margin: 0; max-width: 28em; color: #bbb; }
+#computer-only a, #computer-only a:visited { color: #fff; }
+#credit {
     position: fixed;
     left: 50%;
     bottom: 6px;
@@ -419,7 +437,29 @@ window.onerror = function(event) {
   };
 };
     </script>
-    <script async type="text/javascript" src="amulet.js"></script>
-  <div id="credit"><a href="../">&larr; Pocket Arcade</a> &middot; <i>The Catacombs of Solaris</i> by <a href="http://ianmaclarty.com" target="_blank" rel="noopener">Ian MacLarty</a> (unofficial web port) &middot; arrows/WASD + mouse, R resets &middot; touch: left drag moves, right drag looks</div>
+    <script type="text/javascript">
+    document.addEventListener('DOMContentLoaded', function () {
+        var mm = window.matchMedia ? function (q) { return window.matchMedia(q).matches; } : function () { return false; };
+        var phoneOrTablet = (mm('(pointer: coarse)') && mm('(hover: none)')) ||
+            /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+            (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        if (phoneOrTablet) {
+            document.getElementById('status-overlay').style.display = 'none';
+            document.getElementById('canvas').style.display = 'none';
+            document.getElementById('computer-only').style.display = 'flex';
+            return;
+        }
+        var s = document.createElement('script');
+        s.src = 'amulet.js';
+        s.async = true;
+        document.body.appendChild(s);
+    });
+    </script>
+  <div id="computer-only">
+    <h1>The Catacombs of Solaris</h1>
+    <p>This game needs a computer with a keyboard and mouse. Open this page on a desktop or laptop browser.</p>
+    <p><a href="../">&larr; Back to Pocket Arcade</a></p>
+</div>
+<div id="credit"><a href="../">&larr; Pocket Arcade</a> &middot; <i>The Catacombs of Solaris</i> by <a href="http://ianmaclarty.com" target="_blank" rel="noopener">Ian MacLarty</a> (unofficial web port) &middot; arrows or WASD + mouse, R resets</div>
 </body>
 </html>

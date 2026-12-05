@@ -8,14 +8,13 @@ The goal: find your favourite room in the catacombs.
 
 ## Controls
 
+Computer only (keyboard and mouse, or a gamepad); phones and tablets get a short message instead.
+
 - Keyboard: arrow keys, or WASD with the mouse to look. R resets.
-- Touch: drag on the left half of the screen to move, drag on the right half to look, tap the
-  round button (top right) to reset.
 - Gamepad: left stick moves, right stick looks, B resets.
 
 ## About this build
 
 It runs on the [Amulet](http://www.amulet.xyz) engine (MIT licensed, see `amulet_license.txt`),
 compiled to WebAssembly. The game's Lua code was lightly patched to run on current Amulet and in
-browsers (no LuaJIT `ffi`, face-culling fix, faster room generation, touch controls, a shorter wait
-before the world morphs).
+browsers (no LuaJIT `ffi`, face-culling fix, faster room generation, a shorter wait before the world morphs).
