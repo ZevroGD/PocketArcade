@@ -3,6 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* Computer only: phones and tablets get a message and nothing else loads. */
+(function () {
+  var mm = function (q) { return !!(window.matchMedia && window.matchMedia(q).matches); };
+  var phoneOrTablet = (mm('(pointer: coarse)') && mm('(hover: none)')) ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!phoneOrTablet) return;
+  document.write('<title>Pocket Arcade</title><style>html,body{margin:0;height:100%;background:#111}body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;box-sizing:border-box;color:#eee;font:16px/1.5 system-ui,sans-serif;text-align:center}h1{margin:0;font-size:22px}p{margin:0;max-width:28em;color:#bbb}</style><h1>Pocket Arcade</h1><p>These games need a computer with a keyboard and mouse. Open this page on a desktop or laptop browser.</p>');
+  window.stop();
+})();
+</script>
 <title>Cubeland · Pocket Arcade</title>
 <style>
 :root{color-scheme:dark;--panel:#1c1a3a;--line:#37336b;--mute:#9a96c4;--ink:#ece9ff;--a:#6fd36f}

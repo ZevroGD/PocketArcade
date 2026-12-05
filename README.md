@@ -1,6 +1,8 @@
 # Pocket Arcade
 
-A small, self-contained browser arcade with several games:
+A small, self-contained browser arcade with several games. It is made for computers (keyboard and mouse): phones and tablets see a short message instead of the games.
+
+Games:
 
 - **Snake**: eat, grow and avoid crashing.
 - **Memory Match**: find all eight matching pairs.
